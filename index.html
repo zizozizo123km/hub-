@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تطبيق توصيل - نظام الحسابات الفردية</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    
+    <style>
+        :root {
+            --customer-color: #EF4444;
+            --driver-color: #10B981;
+        }
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        
+        .btn-customer {
+            background-color: var(--customer-color);
+        }
+        
+        .btn-customer:hover {
+            background-color: #DC2626;
+        }
+        
+        .btn-driver {
+            background-color: var(--driver-color);
+        }
+        
+        .btn-driver:hover {
+            background-color: #059669;
+        }
+        
+        #map-customer, #map-driver {
+            height: 320px;
+            width: 100%;
+            border-radius: 12px;
+            z-index: 1;
+        }
+        
+        .order-card {
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        
+        .order-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px rgba(16, 185, 129, 0.1);
+        }
+        
+        .selected-order {
+            border-right: 4px solid var(--driver-color);
+        }
+        
+        .mode-button {
+            transition: all 0.2s;
+            font-weight: bold;
+            padding: 0.5rem 1.5rem;
+        }
+        
+        .mode-customer-active {
+            color: white;
+            background-color: var(--customer-color);
+        }
+        
+        .mode-driver-active {
+            color: white;
+            background-color: var(--driver-color);
+        }
+        
+        .driver-icon {
+            background-color: transparent;
+            border: none;
+            text-align: center;
+        }
+        
+        .driver-icon i {
+            font-size: 28px;
+            color: #10B981;
+            text-shadow: 0 0 5px rgba(0,0,0,0.3);
+        }
+        
+        .status-pending { color: #F59E0B; }
+        .status-accepted { color: #3B82F6; }
+        .status-picked { color: #8B5CF6; }
+        .status-delivered { color: #10B981; }
+        .status-cancelled { color: #EF4444; }
+        
+        /* تحسين النافذة المنبثقة */
+        #accept-modal {
+            z-index: 1000;
+        }
+        
+        /* تحسين واجهة المصادقة */
+        .auth-tab {
+            cursor: pointer;
+            padding: 10px 20px;
+            border-radius: 8px;
+            transition: all 0.3s;
+        }
+        
+        .auth-tab.active {
+            background-color: #3B82F6;
+            color: white;
+        }
+        
+        /* تخصيص شريط التمرير */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-6 md:p-10" dir="rtl">
+    <div id="auth-view" class="max-w-md mx-auto bg-white shadow-2xl rounded-xl p-6 sm:p-8 border-t-4 border-gray-500">
+        <h1 class="text-3xl font-extrabold text-gray-800 mb-6 text-center">👋 مرحباً بك في تطبيق التوصيل</h1>
+        
+        <div class="flex mb-6 bg-gray-100 rounded-lg p-1">
+            <div id="login-tab" class="auth-tab active flex-1 text-center" data-tab="login">تسجيل الدخول</div>
+            <div id="register-tab" class="auth-tab flex-1 text-center" data-tab="register">إنشاء حساب</div>
+        </div>
+        
+        <div class="mb-6">
+            <label for="auth-role" class="block text-sm font-medium text-gray-700 mb-1">اختر دورك:</label>
+            <select id="auth-role" class="w-full p-3 border rounded-lg bg-gray-50">
+                <option value="customer">عميل (طلب توصيل)</option>
+                <option value="driver">سائق (مُوصل)</option>
+            </select>
+        </div>
+        
+        <div class="space-y-4 mb-6">
+            <div>
+                <label for="auth-phone" class="block text-sm font-medium text-gray-700 mb-1">رقم الهاتف:</label>
+                <input id="auth-phone" type="tel" class="w-full p-3 border rounded-lg" placeholder="05xxxxxxx" maxlength="10" />
+                <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">يجب أن يكون رقم الهاتف 10 أرقام</p>
+            </div>
+            <div>
+                <label for="auth-password" class="block text-sm font-medium text-gray-700 mb-1">كلمة السر:</label>
+                <input id="auth-password" type="password" class="w-full p-3 border rounded-lg" placeholder="********" />
+            </div>
+            <div id="register-fields" class="hidden space-y-4">
+                <div>
+                    <label for="auth-name" class="block text-sm font-medium text-gray-700 mb-1">الاسم الكامل:</label>
+                    <input id="auth-name" type="text" class="w-full p-3 border rounded-lg" placeholder="أدخل اسمك الكامل" />
+                </div>
+            </div>
+        </div>
+
+        <button id="auth-submit-btn" class="w-full text-white font-bold py-3 rounded-xl bg-gray-600 hover:bg-gray-700 transition duration-150">
+            تسجيل الدخول
+        </button>
+        <p id="auth-error" class="text-xs text-red-500 mt-3 text-center hidden">خطأ في الدخول.</p>
+    </div>
+
+    <div id="app-content" class="hidden">
+        <div class="max-w-3xl mx-auto lg:max-w-full mb-6">
+            <div class="flex justify-center mb-4 p-2 bg-white rounded-lg shadow-lg">
+                <button id="mode-customer-btn" data-mode="customer" class="mode-button rounded-r-lg border-l border-gray-200">
+                    وضع العميل (طلب)
+                </button>
+                <button id="mode-driver-btn" data-mode="driver" class="mode-button rounded-l-lg">
+                    وضع السائق (توصيل)
+                </button>
+            </div>
+            <div class="flex justify-between items-center">
+                <p id="auth-status" class="text-sm text-gray-500"></p>
+                <button id="logout-btn" class="text-red-500 hover:text-red-700 text-sm font-medium">
+                    <i class="fas fa-sign-out-alt mr-1"></i>تسجيل الخروج
+                </button>
+            </div>
+        </div>
+
+        <div id="customer-view" class="hidden">
+            <div class="max-w-3xl mx-auto bg-white shadow-2xl rounded-xl p-6 sm:p-8 border-t-4 border-red-500">
+                <h1 class="text-3xl font-extrabold text-gray-800 mb-4 text-center">خدمة توصيل - وادي سوف 🛵</h1>
+                
+                <div id="customer-tracking-box" class="hidden mb-6 p-4 bg-red-100 border-r-4 border-red-600 rounded-lg shadow-md">
+                    <h2 class="text-xl font-bold text-red-800 mb-3">📍 تتبع طلبك (<span id="tracking-order-id">#...</span>)</h2>
+                    <div class="grid grid-cols-2 gap-3 text-sm mb-3 font-semibold">
+                        <p>الحالة: <span id="tracking-status" class="status-pending">قيد الانتظار</span></p>
+                        <p>السعر المقترح: <span id="tracking-price" class="text-red-700">--</span></p>
+                        <p class="col-span-2">الوقت المقدر: <span id="tracking-eta" class="text-red-700">--</span></p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="cancel-order-btn" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg font-bold text-sm">
+                            إلغاء الطلب
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-600 mt-2">سيتم تحديث الخريطة أدناه لعرض موقع السائق بعد قبوله للطلب.</p>
+                </div>
+
+                <div id="status-message-customer" class="hidden p-3 mb-4 text-sm rounded-lg" role="alert"></div>
+
+                <div class="mb-6 p-4 bg-red-50 rounded-lg shadow-inner">
+                    <h2 class="text-xl font-bold text-red-700 mb-3">1️⃣ الخريطة (وادي سوف)</h2>
+                    <p class="text-sm text-red-600 mb-3 font-semibold">
+                        💡 انقر مرة واحدة لتحديد **نقطة الاستلام**. انقر مرة ثانية لتحديد نقطة **توصيل مختلفة**.
+                    </p>
+                    <div id="map-customer" class="mb-3"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <p id="pickup-info" class="p-2 bg-white rounded-md shadow-sm">
+                            <span class="font-semibold text-red-500">الاستلام:</span> لم يحدد
+                        </p>
+                        <p id="delivery-info" class="p-2 bg-white rounded-md shadow-sm">
+                            <span class="font-semibold text-red-500">التوصيل:</span> لم يحدد (افتراضياً الاستلام)
+                        </p>
+                    </div>
+
+                    <div class="mt-3 flex gap-2 items-center">
+                        <button id="clear-map" class="btn-customer text-white px-3 py-2 rounded">مسح التحديد</button>
+                    </div>
+                </div>
+
+                <div class="space-y-6 mb-6">
+                    <h2 class="text-xl font-bold text-gray-800">2️⃣ تفاصيل الطلب والبيانات</h2>
+                    <div>
+                        <label for="item-description" class="block text-sm font-medium text-gray-700 mb-1">ماذا ستشتري؟</label>
+                        <textarea id="item-description" rows="3" class="w-full p-3 border rounded-lg" placeholder="مثال: علبة حليب، خبز..."></textarea>
+                    </div>
+                </div>
+
+                <button id="submit-btn" class="btn-customer w-full text-white font-bold py-3 rounded-xl" disabled>إرسال الطلب الآن</button>
+                
+                <div class="mt-8">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4">📋 طلباتي السابقة</h2>
+                    <div id="my-orders-list" class="space-y-3 max-h-60 overflow-y-auto">
+                        </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="driver-view" class="hidden">
+            <div class="bg-white shadow-2xl rounded-xl p-6 border-t-4 border-emerald-500">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2">
+                        <h1 class="text-3xl font-extrabold text-gray-800 mb-2">لوحة قيادة المُوصلين 🚀</h1>
+                        <p class="text-gray-600 mb-6">عرض الطلبات الجديدة في الوقت الفعلي (وادي سوف).</p>
+                        
+                        <div id="status-message-driver" class="hidden p-3 mb-4 text-sm rounded-lg" role="alert"></div>
+
+                        <div id="driver-active-tracking" class="hidden mb-6 p-4 bg-emerald-50 border-r-4 border-emerald-600 rounded-lg shadow-md">
+                            <h2 class="text-xl font-bold text-emerald-800 mb-3">🛠️ التوصيل النشط (<span id="active-order-id-driver">#...</span>)</h2>
+                            <div class="flex justify-between items-center mb-3">
+                                <p class="font-semibold text-sm">الحالة الحالية: <span id="driver-current-status" class="status-accepted">تم القبول</span></p>
+                                <button id="toggle-driver-location" class="bg-blue-500 hover:bg-blue-600 text-white text-sm px-3 py-1 rounded">
+                                    🛵 تفعيل تتبع الموقع
+                                </button>
+                            </div>
+                            <div class="flex flex-col sm:flex-row gap-3">
+                                <select id="driver-status-select" class="flex-grow p-2 border rounded-lg bg-white text-sm">
+                                    <option value="تم القبول">تم القبول (في الطريق للاستلام)</option>
+                                    <option value="وصل للاستلام">وصل للاستلام (نقطة العميل)</option>
+                                    <option value="في الطريق">في الطريق للتوصيل</option>
+                                    <option value="تم التوصيل">تم التوصيل بنجاح</option>
+                                    <option value="ملغاة">إلغاء الطلب</option>
+                                </select>
+                                <button id="update-status-btn" class="btn-driver text-white px-4 py-2 rounded-lg font-bold text-sm">
+                                    تحديث الحالة
+                                </button>
+                            </div>
+                            <button id="driver-finish-delivery" class="w-full mt-3 bg-red-500 hover:bg-red-600 text-white py-2 rounded-lg font-bold text-sm">
+                                إنهاء التوصيل
+                            </button>
+                        </div>
+
+                        <div class="mb-6 p-4 bg-emerald-50 rounded-lg shadow-inner">
+                            <h2 class="text-xl font-bold text-emerald-700 mb-3">📍 موقع الطلب المحدد</h2>
+                            <div id="map-driver" class="mb-3"></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-50 p-4 rounded-lg shadow-inner">
+                        <h2 class="text-2xl font-bold text-gray-800 mb-4">الطلبات قيد الانتظار (<span id="orders-count">0</span>)</h2>
+                        <div id="orders-list" class="space-y-4 max-h-[500px] overflow-y-auto">
+                            <p id="no-orders" class="text-gray-500 text-center p-4">لا توجد طلبات جديدة حاليًا.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-8">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">📋 طلباتي كسائق</h2>
+                    <div id="driver-orders-list" class="space-y-3 max-h-60 overflow-y-auto">
+                        </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="accept-modal" class="fixed inset-0 bg-gray-600 bg-opacity-75 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-lg shadow-2xl p-6 w-full max-w-sm">
+            <h2 class="text-xl font-bold text-gray-800 mb-4">قبول الطلب: إدخال التفاصيل</h2>
+            <div class="space-y-4">
+                <div>
+                    <label for="modal-price" class="block text-sm font-medium text-gray-700">السعر المقترح (دج):</label>
+                    <input type="number" id="modal-price" class="w-full p-2 border rounded-lg" placeholder="مثال: 500" required>
+                </div>
+                <div>
+                    <label for="modal-eta" class="block text-sm font-medium text-gray-700">الوقت المقدر للوصول (دقائق):</label>
+                    <input type="number" id="modal-eta" class="w-full p-2 border rounded-lg" placeholder="مثال: 30" required>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="modal-cancel-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 py-2 px-4 rounded-lg">إلغاء</button>
+                <button id="modal-accept-btn" class="btn-driver text-white py-2 px-4 rounded-lg font-bold">تأكيد القبول</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ====== إعدادات التطبيق ======
+        const APP_ID = 'delivery-app-v3';
+        const WADI_SOUF_COORDS = [33.3683, 6.8676];
+        
+        // حالة التطبيق
+        let currentMode = 'customer';
+        let userRole = null;
+        let userId = null;
+        let userPhoneNumber = null;
+        let currentCustomerOrderId = null;
+        let activeDriverOrderId = null;
+        let orderToAcceptId = null;
+        let driverLocationInterval = null;
+        let driverGeolocationEnabled = false;
+        let currentAuthMode = 'login'; // 'login' أو 'register'
+        
+        // عناصر DOM
+        const authView = document.getElementById('auth-view');
+        const appContent = document.getElementById('app-content');
+        const authSubmitBtn = document.getElementById('auth-submit-btn');
+        const authRoleSelect = document.getElementById('auth-role');
+        const authPhoneInput = document.getElementById('auth-phone');
+        const authPasswordInput = document.getElementById('auth-password');
+        const authError = document.getElementById('auth-error');
+        const phoneError = document.getElementById('phone-error');
+        const logoutBtn = document.getElementById('logout-btn');
+        const loginTab = document.getElementById('login-tab');
+        const registerTab = document.getElementById('register-tab');
+        const registerFields = document.getElementById('register-fields');
+        const authNameInput = document.getElementById('auth-name');
+        
+        const authStatusElement = document.getElementById('auth-status');
+        const customerView = document.getElementById('customer-view');
+        const driverView = document.getElementById('driver-view');
+        const modeCustomerBtn = document.getElementById('mode-customer-btn');
+        const modeDriverBtn = document.getElementById('mode-driver-btn');
+        
+        // عناصر العميل
+        const statusMessageCustomer = document.getElementById('status-message-customer');
+        const pickupInfo = document.getElementById('pickup-info');
+        const deliveryInfo = document.getElementById('delivery-info');
+        const itemDescriptionInput = document.getElementById('item-description');
+        const submitBtn = document.getElementById('submit-btn');
+        const clearMapBtn = document.getElementById('clear-map');
+        const customerTrackingBox = document.getElementById('customer-tracking-box');
+        const trackingOrderId = document.getElementById('tracking-order-id');
+        const trackingStatus = document.getElementById('tracking-status');
+        const trackingPrice = document.getElementById('tracking-price');
+        const trackingEta = document.getElementById('tracking-eta');
+        const myOrdersList = document.getElementById('my-orders-list');
+        const cancelOrderBtn = document.getElementById('cancel-order-btn');
+        
+        // عناصر السائق
+        const statusMessageDriver = document.getElementById('status-message-driver');
+        const ordersList = document.getElementById('orders-list');
+        const ordersCountElement = document.getElementById('orders-count');
+        const noOrdersMessage = document.getElementById('no-orders');
+        const driverActiveTracking = document.getElementById('driver-active-tracking');
+        const activeOrderIdDriver = document.getElementById('active-order-id-driver');
+        const driverCurrentStatus = document.getElementById('driver-current-status');
+        const toggleDriverLocationBtn = document.getElementById('toggle-driver-location');
+        const driverStatusSelect = document.getElementById('driver-status-select');
+        const updateStatusBtn = document.getElementById('update-status-btn');
+        const driverFinishDeliveryBtn = document.getElementById('driver-finish-delivery');
+        const driverOrdersList = document.getElementById('driver-orders-list');
+        
+        // عناصر النافذة المنبثقة
+        const acceptModal = document.getElementById('accept-modal');
+        const modalPriceInput = document.getElementById('modal-price');
+        const modalEtaInput = document.getElementById('modal-eta');
+        const modalCancelBtn = document.getElementById('modal-cancel-btn');
+        const modalAcceptBtn = document.getElementById('modal-accept-btn');
+        
+        // بيانات التطبيق
+        let orderData = { pickupLocation: null, deliveryLocation: null, step: 0 };
+        let pickupMarker = null, deliveryMarker = null;
+        let driverLocationMarkerCustomer = null, routePolylineCustomer = null, driverToPickupPolyline = null;
+        let currentMarkers = [], activeRoutePolylineDriver = null;
+        let selectedOrderForAcceptance = null;
+        
+        // ====== تخزين البيانات محلياً (بديل عن قاعدة البيانات) ======
+        let appData = {
+            users: {},
+            orders: {},
+            driverLocations: {}
+        };
+        
+        // تحميل البيانات من التخزين المحلي
+        function loadAppData() {
+            const savedData = localStorage.getItem(APP_ID);
+            if (savedData) {
+                appData = JSON.parse(savedData);
+            }
+        }
+        
+        // حفظ البيانات في التخزين المحلي
+        function saveAppData() {
+            localStorage.setItem(APP_ID, JSON.stringify(appData));
+        }
+        
+        // ====== إدارة المستخدمين ======
+        function authenticateUser(phone, password, role, name = '') {
+            const userKey = `${role}_${phone}`;
+            
+            // التحقق من صحة رقم الهاتف
+            if (!/^\d{10}$/.test(phone)) {
+                return { success: false, error: 'رقم الهاتف يجب أن يتكون من 10 أرقام' };
+            }
+            
+            // إذا كان المستخدم موجوداً، تحقق من كلمة المرور
+            if (appData.users[userKey]) {
+                if (currentAuthMode === 'register') {
+                    return { success: false, error: 'رقم الهاتف مسجل مسبقاً' };
+                }
+                
+                if (appData.users[userKey].password === password) {
+                    return { success: true, user: appData.users[userKey] };
+                } else {
+                    return { success: false, error: 'كلمة المرور غير صحيحة' };
+                }
+            }
+            
+            // إذا لم يكن المستخدم موجوداً، قم بتسجيله (في حالة التسجيل فقط)
+            if (currentAuthMode === 'login') {
+                return { success: false, error: 'رقم الهاتف غير مسجل' };
+            }
+            
+            // إنشاء حساب جديد
+            const newUser = {
+                id: generateId(),
+                phone: phone,
+                password: password,
+                name: name,
+                role: role,
+                createdAt: new Date().toISOString()
+            };
+            
+            appData.users[userKey] = newUser;
+            saveAppData();
+            
+            return { success: true, user: newUser };
+        }
+        
+        function getUserOrders(userId, role) {
+            const orders = Object.values(appData.orders);
+            
+            if (role === 'customer') {
+                return orders.filter(order => order.userId === userId);
+            } else if (role === 'driver') {
+                return orders.filter(order => order.driverId === userId);
+            }
+            
+            return [];
+        }
+        
+        // ====== إدارة الطلبات ======
+        function createOrder(orderData) {
+            const orderId = generateId();
+            const order = {
+                id: orderId,
+                ...orderData,
+                timestamp: new Date().toISOString(),
+                status: 'قيد الانتظار'
+            };
+            
+            appData.orders[orderId] = order;
+            saveAppData();
+            
+            return orderId;
+        }
+        
+        function updateOrder(orderId, updates) {
+            if (appData.orders[orderId]) {
+                appData.orders[orderId] = { ...appData.orders[orderId], ...updates };
+                saveAppData();
+                return true;
+            }
+            return false;
+        }
+        
+        function getOrder(orderId) {
+            return appData.orders[orderId] || null;
+        }
+function getPendingOrders() {
+            return Object.values(appData.orders).filter(order => order.status === 'قيد الانتظار');
+        }
+        
+        // ====== أدوات مساعدة ======
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2);
+        }
+        
+        function showStatus(msg, type = 'success', isDriver = false) {
+            const el = isDriver ? statusMessageDriver : statusMessageCustomer;
+            el.textContent = msg;
+            el.classList.remove('hidden', 'bg-red-100', 'bg-green-100', 'text-red-700', 'text-green-700', 'bg-blue-100', 'text-blue-700');
+            
+            if (type === 'error') {
+                el.classList.add('bg-red-100', 'text-red-700');
+            } else if (type === 'info') {
+                el.classList.add('bg-blue-100', 'text-blue-700');
+            } else {
+                el.classList.add('bg-green-100', 'text-green-700');
+            }
+            
+            el.classList.remove('hidden');
+            setTimeout(() => el.classList.add('hidden'), 4500);
+        }
+        
+        function setMode(mode) {
+            if (mode !== userRole) {
+                showStatus('لا يمكنك التبديل إلى دور آخر بعد تسجيل الدخول.', 'error', mode === 'driver');
+                return;
+            }
+            
+            currentMode = mode;
+            customerView.classList.toggle('hidden', mode !== 'customer');
+            driverView.classList.toggle('hidden', mode !== 'driver');
+
+            // تحديث أنماط الأزرار
+            modeCustomerBtn.classList.remove('mode-customer-active', 'mode-driver-active');
+            modeDriverBtn.classList.remove('mode-customer-active', 'mode-driver-active');
+            
+            if (mode === 'customer') {
+                modeCustomerBtn.classList.add('mode-customer-active');
+                mapCustomer.invalidateSize();
+                if (currentCustomerOrderId) listenForCustomerOrderTracking(currentCustomerOrderId);
+                showStatus(`وضع العميل مفعل. رقم هاتفك: ${userPhoneNumber}`, 'info', false);
+                loadUserOrders();
+            } else {
+                modeDriverBtn.classList.add('mode-driver-active');
+                mapDriver.invalidateSize();
+                loadPendingOrders();
+                if (activeDriverOrderId) {
+                    driverActiveTracking.classList.remove('hidden');
+                    const order = appData.orders[activeDriverOrderId];
+                    if (order) {
+                         displayOrderOnMap(order.pickupLocation, order.deliveryLocation);
+                    }
+                }
+                showStatus(`وضع السائق مفعل. رقم هاتفك: ${userPhoneNumber}`, 'info', true);
+                loadDriverOrders();
+            }
+        }
+        
+        // ====== نظام المصادقة ======
+        function validatePhone(phone) {
+            const isValid = /^\d{10}$/.test(phone);
+            phoneError.classList.toggle('hidden', isValid);
+            return isValid;
+        }
+        
+        authPhoneInput.addEventListener('input', (e) => {
+            // السماح فقط بالأرقام
+            e.target.value = e.target.value.replace(/\D/g, '');
+            validatePhone(e.target.value);
+        });
+        
+        loginTab.addEventListener('click', () => {
+            currentAuthMode = 'login';
+            loginTab.classList.add('active');
+            registerTab.classList.remove('active');
+            registerFields.classList.add('hidden');
+            authSubmitBtn.textContent = 'تسجيل الدخول';
+        });
+        
+        registerTab.addEventListener('click', () => {
+            currentAuthMode = 'register';
+            registerTab.classList.add('active');
+            loginTab.classList.remove('active');
+            registerFields.classList.remove('hidden');
+            authSubmitBtn.textContent = 'إنشاء حساب';
+        });
+        
+        authSubmitBtn.addEventListener('click', () => {
+            const role = authRoleSelect.value;
+            const phone = authPhoneInput.value.trim();
+            const password = authPasswordInput.value.trim();
+            const name = authNameInput.value.trim();
+
+            if (!validatePhone(phone)) {
+                return;
+            }
+            
+            if (!password) {
+                authError.textContent = 'الرجاء إدخال كلمة السر.';
+                authError.classList.remove('hidden');
+                return;
+            }
+            
+            if (currentAuthMode === 'register' && !name) {
+                authError.textContent = 'الرجاء إدخال الاسم الكامل.';
+                authError.classList.remove('hidden');
+                return;
+            }
+            
+            authError.classList.add('hidden');
+
+            // محاكاة عملية المصادقة
+            const authResult = authenticateUser(phone, password, role, name);
+            
+            if (authResult.success) {
+                userRole = role;
+                userPhoneNumber = phone;
+                userId = authResult.user.id;
+                
+                authView.classList.add('hidden');
+                appContent.classList.remove('hidden');
+                
+                setMode(role);
+                authStatusElement.textContent = `مسجل كـ ${role === 'driver' ? 'سائق' : 'عميل'} - ${phone}`;
+                
+                // تحميل البيانات الخاصة بالمستخدم
+                if (role === 'customer') {
+                    // البحث عن طلب نشط إذا كان هناك
+                    const activeOrder = getUserOrders(userId, 'customer').find(o => !['تم التوصيل', 'ملغاة'].includes(o.status));
+                    if (activeOrder) {
+                        currentCustomerOrderId = activeOrder.id;
+                        listenForCustomerOrderTracking(currentCustomerOrderId);
+                    }
+                    loadUserOrders();
+                } else {
+                    // البحث عن طلب نشط للسائق
+                    const activeOrder = getUserOrders(userId, 'driver').find(o => !['تم التوصيل', 'ملغاة'].includes(o.status));
+                    if (activeOrder) {
+                        activeDriverOrderId = activeOrder.id;
+                        driverCurrentStatus.textContent = activeOrder.status;
+                        driverCurrentStatus.className = getStatusClass(activeOrder.status);
+                        activeOrderIdDriver.textContent = `#${activeOrder.id.substring(0, 8)}...`;
+                    }
+                    loadPendingOrders();
+                    loadDriverOrders();
+                }
+            } else {
+                authError.textContent = authResult.error;
+                authError.classList.remove('hidden');
+            }
+        });
+        
+        // تسجيل الخروج
+        logoutBtn.addEventListener('click', () => {
+            userRole = null;
+            userId = null;
+            userPhoneNumber = null;
+            currentCustomerOrderId = null;
+            activeDriverOrderId = null;
+            
+            // إيقاف تتبع الموقع للسائق عند تسجيل الخروج
+            if (driverLocationInterval) {
+                clearInterval(driverLocationInterval);
+                driverLocationInterval = null;
+                driverGeolocationEnabled = false;
+            }
+            
+            appContent.classList.add('hidden');
+            authView.classList.remove('hidden');
+            
+            // إعادة تعيين الحقول
+            authPhoneInput.value = '';
+            authPasswordInput.value = '';
+            authNameInput.value = '';
+        });
+        
+        // ====== الخرائط ======
+        // خريطة العميل
+        const mapCustomer = L.map('map-customer').setView(WADI_SOUF_COORDS, 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(mapCustomer);
+        
+        // خريطة السائق
+        const mapDriver = L.map('map-driver').setView(WADI_SOUF_COORDS, 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(mapDriver);
+        
+        // تحديد مواقع الطلب على خريطة العميل
+        function setPickup(latlng) {
+            if (pickupMarker) mapCustomer.removeLayer(pickupMarker);
+            pickupMarker = L.marker(latlng, {title: "نقطة الاستلام"}).addTo(mapCustomer).bindPopup("🏠 الاستلام").openPopup();
+            orderData.pickupLocation = { lat: latlng.lat, lng: latlng.lng };
+            pickupInfo.innerHTML = `<span class="font-semibold text-red-500">الاستلام:</span> خط عرض: ${latlng.lat.toFixed(5)}, خط طول: ${latlng.lng.toFixed(5)}`;
+            setDelivery(latlng, true);
+        }
+        
+        function setDelivery(latlng, isDefault = false) {
+            if (deliveryMarker) mapCustomer.removeLayer(deliveryMarker);
+            const popupText = isDefault ? "📍 التوصيل (افتراضي)" : "📍 التوصيل";
+            deliveryMarker = L.marker(latlng, {title: "نقطة التوصيل"}).addTo(mapCustomer).bindPopup(popupText).openPopup();
+            orderData.deliveryLocation = { lat: latlng.lat, lng: latlng.lng };
+            
+            const statusText = isDefault ? ' (افتراضياً الاستلام)' : '';
+            deliveryInfo.innerHTML = `<span class="font-semibold text-red-500">التوصيل:</span> خط عرض: ${latlng.lat.toFixed(5)}, خط طول: ${latlng.lng.toFixed(5)}${statusText}`;
+        }
+        
+        mapCustomer.on('click', (e) => {
+            if (currentCustomerOrderId) {
+                showStatus('لا يمكن تحديد مواقع جديدة أثناء تتبع طلب نشط.', 'info', false);
+                return;
+            }
+            
+            if (orderData.step === 0) {
+                setPickup(e.latlng);
+                orderData.step = 1;
+                showStatus('✅ تم تحديد موقع الاستلام. انقر مرة أخرى لتحديد موقع توصيل مختلف.', 'success', false);
+            } else if (orderData.step === 1) {
+                setDelivery(e.latlng);
+                orderData.step = 2;
+                showStatus('✅ تم تحديد موقع التوصيل. يمكنك الآن إرسال الطلب.', 'success', false);
+            } else {
+                clearMapMarkers();
+                showStatus('تم مسح المواقع. ابدأ من جديد.', 'info', false);
+            }
+            validateForm();
+        });
+        
+        function clearMapMarkers() {
+            if (pickupMarker) mapCustomer.removeLayer(pickupMarker);
+            if (deliveryMarker) mapCustomer.removeLayer(deliveryMarker);
+            if (driverLocationMarkerCustomer) mapCustomer.removeLayer(driverLocationMarkerCustomer);
+            if (routePolylineCustomer) mapCustomer.removeLayer(routePolylineCustomer);
+            if (driverToPickupPolyline) mapCustomer.removeLayer(driverToPickupPolyline);
+            
+            pickupMarker = deliveryMarker = driverLocationMarkerCustomer = routePolylineCustomer = driverToPickupPolyline = null;
+            orderData = { pickupLocation: null, deliveryLocation: null, step: 0 };
+            pickupInfo.innerHTML = `<span class="font-semibold text-red-500">الاستلام:</span> لم يحدد`;
+            deliveryInfo.innerHTML = `<span class="font-semibold text-red-500">التوصيل:</span> لم يحدد (افتراضياً الاستلام)`;
+            customerTrackingBox.classList.add('hidden');
+            currentCustomerOrderId = null;
+            
+            validateForm();
+        }
+        
+        clearMapBtn.addEventListener('click', clearMapMarkers);
+        
+        function validateForm() {
+            const item = itemDescriptionInput.value.trim();
+            const isLocationsSet = orderData.pickupLocation !== null;
+            submitBtn.disabled = !(isLocationsSet && item.length > 3 && userRole === 'customer' && !currentCustomerOrderId);
+        }
+        
+        itemDescriptionInput.addEventListener('input', validateForm);
+        
+        // ====== إرسال الطلب ======
+        async function submitOrder() {
+            if (submitBtn.disabled) return;
+            
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'جاري الإرسال... ⏳';
+            
+            if (orderData.pickupLocation && !orderData.deliveryLocation) {
+                orderData.deliveryLocation = orderData.pickupLocation;
+            }
+            
+            const orderPayload = {
+                userId: userId,
+                phone: userPhoneNumber,
+                itemDescription: itemDescriptionInput.value.trim(),
+                pickupLocation: orderData.pickupLocation,
+                deliveryLocation: orderData.deliveryLocation,
+                status: 'قيد الانتظار'
+            };
+            
+            try {
+                const orderId = createOrder(orderPayload);
+                currentCustomerOrderId = orderId;
+                
+                showStatus(`✅ تم إرسال طلبك! رقم الطلب: ${orderId.substring(0, 8)}...`, 'success', false);
+                
+                // إعادة تعيين واجهة المستخدم
+                itemDescriptionInput.value = '';
+                
+                submitBtn.textContent = 'طلب مُرسَل - يرجى الانتظار...';
+                submitBtn.disabled = true;
+                
+                // بدء تتبع حالة الطلب
+                listenForCustomerOrderTracking(currentCustomerOrderId);
+                loadUserOrders();
+                
+            } catch (err) {
+                console.error("Error submitting order:", err);
+                showStatus('فشل الإرسال: ' + (err.message || err), 'error', false);
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'إرسال الطلب الآن';
+            }
+        }
+        
+        submitBtn.addEventListener('click', submitOrder);
+        
+        // ====== تتبع طلب العميل ======
+        function listenForCustomerOrderTracking(orderId) {
+            const order = getOrder(orderId);
+            
+            if (!order) {
+                showStatus('⚠️ الطلب لم يعد موجوداً أو تم إلغاؤه.', 'error', false);
+                clearMapMarkers();
+                return;
+            }
+
+            // التأكد من تعيين currentCustomerOrderId للعرض الصحيح
+            if(order.userId === userId) {
+                currentCustomerOrderId = orderId;
+            } else {
+                // قد تحدث هذه الحالة إذا كان المستخدم عميلاً ولديه طلب نشط غير ملغى
+                return; 
+            }
+            
+            // تحديث واجهة تتبع الطلب
+            customerTrackingBox.classList.remove('hidden');
+            trackingOrderId.textContent = `#${orderId.substring(0, 8)}...`;
+            trackingStatus.textContent = order.status;
+            trackingStatus.className = getStatusClass(order.status);
+            trackingPrice.textContent = order.price ? `${order.price} دج` : '--';
+            trackingEta.textContent = order.eta ? `${order.eta} دقيقة` : '--';
+            
+            // التحقق من اكتمال/إلغاء الطلب
+            if (['تم التوصيل', 'ملغاة'].includes(order.status)) {
+                showStatus(`✅ حالة الطلب: ${order.status}`, 'info', false);
+                
+                // يمكن السماح للعميل بطلب جديد بعد اكتمال الطلب
+                if (order.status === 'تم التوصيل' || order.status === 'ملغاة') {
+                    // إبقاء الخريطة للمراجعة ثم مسحها
+                    setTimeout(() => {
+                        clearMapMarkers();
+                    }, 10000); 
+                }
+                validateForm();
+                return;
+            }
+            
+            // تحديث الخريطة لعرض مسار التوصيل (نستخدم الموقع الأصلي للعميل بدلاً من التحديد المؤقت)
+            if (order.pickupLocation && order.deliveryLocation) {
+                updateCustomerMapRoute(order.pickupLocation, order.deliveryLocation);
+            }
+            
+            // إذا كان هناك سائق معين، تتبع موقعه
+            if (order.driverId && order.status !== 'قيد الانتظار') {
+                const driverLocation = appData.driverLocations[orderId];
+                if (driverLocation) {
+                    updateDriverLocationOnCustomerMap(driverLocation);
+                    drawRouteToDriver(driverLocation, order.pickupLocation);
+                }
+            }
+            
+            // إعادة التتبع بعد فترة وجيزة (محاكاة التحديثات في الوقت الفعلي)
+            setTimeout(() => listenForCustomerOrderTracking(orderId), 3000);
+        }
+        
+        function getStatusClass(status) {
+            switch(status) {
+                case 'قيد الانتظار': return 'status-pending';
+                case 'تم القبول': return 'status-accepted';
+                case 'وصل للاستلام': return 'status-picked';
+                case 'في الطريق': return 'status-picked';
+                case 'تم التوصيل': return 'status-delivered';
+                case 'ملغاة': return 'status-cancelled';
+                default: return 'status-pending';
+            }
+        }
+        
+        function updateCustomerMapRoute(pickup, delivery) {
+            const pickupLatLng = [pickup.lat, pickup.lng];
+            const deliveryLatLng = [delivery.lat, delivery.lng];
+            
+            // إزالة العلامات القديمة إذا كانت موجودة من التحديد الأولي
+            if (pickupMarker) mapCustomer.removeLayer(pickupMarker);
+            if (deliveryMarker) mapCustomer.removeLayer(deliveryMarker);
+
+            // إضافة علامات الطلب على خريطة التتبع
+            pickupMarker = L.marker(pickupLatLng, {title: "نقطة الاستلام"}).addTo(mapCustomer).bindPopup("🏠 الاستلام").openPopup();
+            deliveryMarker = L.marker(deliveryLatLng, {title: "نقطة التوصيل"}).addTo(mapCustomer).bindPopup("📍 التوصيل");
+            
+            // إعادة رسم خط المسار
+            if (routePolylineCustomer) mapCustomer.removeLayer(routePolylineCustomer);
+            routePolylineCustomer = L.polyline([pickupLatLng, deliveryLatLng], {
+                color: '#EF4444', 
+                weight: 4, 
+                opacity: 0.7, 
+                dashArray: '5, 5'
+            }).addTo(mapCustomer);
+            
+            // تركيز الخريطة على المسار
+            mapCustomer.fitBounds(L.latLngBounds(pickupLatLng, deliveryLatLng).pad(0.2));
+        }
+        
+        const driverIcon = L.divIcon({
+            className: 'driver-icon',
+            html: '<i class="fa-solid fa-motorcycle"></i>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+        });
+        
+        function updateDriverLocationOnCustomerMap(driverLoc) {
+            const driverLatLng = [driverLoc.lat, driverLoc.lng];
+            
+            if (driverLocationMarkerCustomer) {
+                driverLocationMarkerCustomer.setLatLng(driverLatLng);
+            } else {
+                driverLocationMarkerCustomer = L.marker(driverLatLng, {
+                    icon: driverIcon,
+                    title: "موقع السائق"
+                }).addTo(mapCustomer).bindPopup("🛵 السائق هنا").openPopup();
+            }
+            
+            // تركيز الخريطة على السائق/المسار إذا لزم الأمر
+            if (!mapCustomer.getBounds().contains(driverLatLng)) {
+                mapCustomer.panTo(driverLatLng);
+            }
+        }
+        
+        function drawRouteToDriver(driverLocation, pickupLocation) {
+            // إزالة أي مسار قديم
+            if (driverToPickupPolyline) {
+                mapCustomer.removeLayer(driverToPickupPolyline);
+            }
+            
+            const driverLatLng = [driverLocation.lat, driverLocation.lng];
+            const pickupLatLng = [pickupLocation.lat, pickupLocation.lng];
+            
+            // رسم مسار من السائق إلى موقع الاستلام
+            driverToPickupPolyline = L.polyline([driverLatLng, pickupLatLng], {
+                color: '#10B981',
+                weight: 4,
+                opacity: 0.7,
+                dashArray: '10, 5'
+            }).addTo(mapCustomer);
+        }
+        
+        // ====== إلغاء الطلب ======
+        cancelOrderBtn.addEventListener('click', () => {
+            if (!currentCustomerOrderId) return;
+            
+            if (confirm('هل أنت متأكد من إلغاء الطلب؟')) {
+                const success = updateOrder(currentCustomerOrderId, {
+                    status: 'ملغاة',
+                    cancelledAt: new Date().toISOString()
+                });
+                
+                if (success) {
+                    showStatus('تم إلغاء الطلب بنجاح', 'success', false);
+                    clearMapMarkers();
+                    loadUserOrders();
+                } else {
+                    showStatus('فشل إلغاء الطلب', 'error', false);
+                }
+            }
+        });
+        
+        // ====== تحميل طلبات المستخدم ======
+        function loadUserOrders() {
+            if (userRole !== 'customer' || !userId) return;
+            
+            const userOrders = getUserOrders(userId, 'customer');
+            myOrdersList.innerHTML = '';
+            
+            if (userOrders.length === 0) {
+                myOrdersList.innerHTML = '<p class="text-gray-500 text-center p-4">لا توجد طلبات سابقة.</p>';
+                return;
+            }
+            
+            userOrders.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            
+            userOrders.forEach(order => {
+                const orderElement = document.createElement('div');
+                orderElement.className = 'p-3 bg-white rounded-lg shadow-sm border-r-2 border-gray-200';
+                
+                const time = new Date(order.timestamp).toLocaleTimeString('ar-EG');
+                const date = new Date(order.timestamp).toLocaleDateString('ar-EG');
+                
+                orderElement.innerHTML = `
+                    <div class="flex justify-between items-start mb-2">
+                        <span class="text-sm font-semibold text-gray-700">#${order.id.substring(0, 8)}</span>
+                        <span class="text-xs text-gray-500">${date} ${time}</span>
+                    </div>
+                    <p class="text-sm text-gray-800 mb-1">${order.itemDescription}</p>
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs ${getStatusClass(order.status)} font-medium">${order.status}</span>
+                        ${order.price ? `<span class="text-xs font-bold text-red-600">${order.price} دج</span>` : ''}
+                    </div>
+                `;
+                
+                myOrdersList.appendChild(orderElement);
+            });
+        }
+        
+        // ====== واجهة السائق ======
+        function loadPendingOrders() {
+            if (userRole !== 'driver') return;
+            
+            const pendingOrders = getPendingOrders();
+            ordersList.innerHTML = '';
+            ordersCountElement.textContent = pendingOrders.length;
+            
+            if (pendingOrders.length === 0) {
+                noOrdersMessage.classList.remove('hidden');
+                ordersList.appendChild(noOrdersMessage);
+                return;
+            }
+            
+            noOrdersMessage.classList.add('hidden');
+            
+            pendingOrders.forEach(order => {
+                const card = document.createElement('div');
+                card.id = `order-${order.id}`;
+                card.className = `order-card p-3 bg-white rounded-lg shadow-md border-r-4 border-gray-100 ${order.id === selectedOrderForAcceptance ? 'selected-order border-emerald-500' : ''}`;
+                
+                const phoneDisplay = order.phone || 'غير متوفر';
+                const time = new Date(order.timestamp).toLocaleTimeString('ar-EG');
+                
+                card.innerHTML = `
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-sm font-semibold text-gray-700">رقم الطلب: ${order.id.substring(0, 8)}...</span>
+                        <span class="text-xs text-gray-500">${time}</span>
+                    </div>
+                    <p class="text-lg font-bold text-emerald-600 mb-2">📞 ${phoneDisplay}</p>
+                    <p class="text-sm text-gray-800 mb-3 line-clamp-2">${order.itemDescription}</p>
+                    <button data-id="${order.id}" class="accept-btn w-full btn-driver text-white py-2 rounded-lg font-bold text-sm shadow-md transition duration-150" ${activeDriverOrderId ? 'disabled' : ''}>
+                        قبول الطلب
+                    </button>
+                `;
+                
+                card.addEventListener('click', (e) => {
+                    if (e.target.classList.contains('accept-btn')) return;
+                    
+                    document.querySelectorAll('.order-card').forEach(c => c.classList.remove('selected-order', 'border-emerald-500'));
+                    card.classList.add('selected-order', 'border-emerald-500');
+                    selectedOrderForAcceptance = order.id;
+                    
+                    if (order.pickupLocation && order.deliveryLocation) {
+                        displayOrderOnMap(order.pickupLocation, order.deliveryLocation);
+                    } else {
+                        showStatus('❌ خطأ: لم يتم العثور على إحداثيات الموقع لهذا الطلب.', 'error', true);
+                    }
+                });
+                
+                ordersList.appendChild(card);
+            });
+            
+            // إرفاق مستمعي أزرار القبول
+            document.querySelectorAll('.accept-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const orderId = e.target.getAttribute('data-id');
+                    promptForPriceAndEta(orderId);
+                });
+            });
+        }
+        
+        function loadDriverOrders() {
+            if (userRole !== 'driver' || !userId) return;
+            
+            const driverOrders = getUserOrders(userId, 'driver');
+            driverOrdersList.innerHTML = '';
+            
+            if (driverOrders.length === 0) {
+                driverOrdersList.innerHTML = '<p class="text-gray-500 text-center p-4">لا توجد طلبات سابقة.</p>';
+                return;
+            }
+            
+            driverOrders.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            
+            driverOrders.forEach(order => {
+                const orderElement = document.createElement('div');
+                orderElement.className = 'p-3 bg-white rounded-lg shadow-sm border-r-2 border-gray-200';
+                
+                const time = new Date(order.timestamp).toLocaleTimeString('ar-EG');
+                const date = new Date(order.timestamp).toLocaleDateString('ar-EG');
+                
+                orderElement.innerHTML = `
+                    <div class="flex justify-between items-start mb-2">
+                        <span class="text-sm font-semibold text-gray-700">#${order.id.substring(0, 8)}...</span>
+                        <span class="text-xs text-gray-500">${date} ${time}</span>
+                    </div>
+                    <p class="text-sm text-gray-800 mb-1">${order.itemDescription}</p>
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs ${getStatusClass(order.status)} font-medium">${order.status}</span>
+                        ${order.price ? `<span class="text-xs font-bold text-emerald-600">${order.price} دج</span>` : ''}
+                    </div>
+                `;
+                
+                driverOrdersList.appendChild(orderElement);
+            });
+        }
+        
+        function displayOrderOnMap(pickup, delivery) {
+            currentMarkers.forEach(marker => mapDriver.removeLayer(marker));
+            currentMarkers = [];
+            if (activeRoutePolylineDriver) mapDriver.removeLayer(activeRoutePolylineDriver);
+            
+            const pickupLatLng = [pickup.lat, pickup.lng];
+            const deliveryLatLng = [delivery.lat, delivery.lng];
+            
+            const pickupIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: '<div style="background-color: #10B981; color: white; border-radius: 50%; width: 20px; height: 20px; text-align: center; line-height: 20px; font-weight: bold;">🏠</div>',
+                iconSize: [20, 20]
+            });
+            const pickupMarker = L.marker(pickupLatLng, {icon: pickupIcon}).addTo(mapDriver).bindPopup("🏠 موقع الاستلام").openPopup();
+            currentMarkers.push(pickupMarker);
+            
+            const deliveryIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: '<div style="background-color: #EF4444; color: white; border-radius: 50%; width: 20px; height: 20px; text-align: center; line-height: 20px; font-weight: bold;">📍</div>',
+                iconSize: [20, 20]
+            });
+            const deliveryMarker = L.marker(deliveryLatLng, { icon: deliveryIcon }).addTo(mapDriver).bindPopup("📍 موقع التوصيل");
+            currentMarkers.push(deliveryMarker);
+            
+            // خط المسار للطلب المحدد
+            activeRoutePolylineDriver = L.polyline([pickupLatLng, deliveryLatLng], {
+                color: '#10B981',
+                weight: 4,
+                opacity: 0.7,
+                dashArray: '10, 5'
+            }).addTo(mapDriver);
+            
+            const bounds = L.latLngBounds(pickupLatLng, deliveryLatLng);
+            mapDriver.fitBounds(bounds.pad(0.2));
+        }
+        
+        // ====== نافذة قبول الطلب ======
+        function promptForPriceAndEta(orderId) {
+            orderToAcceptId = orderId;
+            modalPriceInput.value = '';
+            modalEtaInput.value = '';
+            acceptModal.classList.remove('hidden');
+        }
+        
+        modalCancelBtn.addEventListener('click', () => {
+            orderToAcceptId = null;
+            acceptModal.classList.add('hidden');
+        });
+        
+        modalAcceptBtn.addEventListener('click', async () => {
+            const price = modalPriceInput.value.trim();
+            const eta = modalEtaInput.value.trim();
+            
+            if (!price || !eta) {
+                alert('الرجاء إدخال السعر والوقت المقدر للوصول.');
+                return;
+            }
+            
+            if (!orderToAcceptId) return;
+            
+            await acceptOrder(orderToAcceptId, price, eta);
+            acceptModal.classList.add('hidden');
+            orderToAcceptId = null;
+        });
+        
+        // ====== قبول الطلب ======
+        async function acceptOrder(orderId, price, eta) {
+            if (!userId) return showStatus('خطأ: لم يتم تسجيل دخول السائق.', 'error', true);
+            if (activeDriverOrderId) return showStatus('⚠️ لا يمكنك قبول طلب آخر، أنت في توصيل نشط.', 'error', true);
+            
+            const success = updateOrder(orderId, {
+                status: 'تم القبول',
+                driverId: userId,
+                acceptedAt: new Date().toISOString(),
+                price: parseFloat(price),
+                eta: parseInt(eta)
+            });
+            
+            if (success) {
+                showStatus(`✅ تم قبول الطلب رقم ${orderId.substring(0, 8)}... (السعر: ${price} دج، الوقت: ${eta} دقيقة)`, 'success', true);
+                
+                // تعيين حالة الطلب النشط
+                activeDriverOrderId = orderId;
+                activeOrderIdDriver.textContent = `#${orderId.substring(0, 8)}...`;
+                driverCurrentStatus.textContent = 'تم القبول';
+                driverCurrentStatus.className = getStatusClass('تم القبول');
+                driverStatusSelect.value = 'تم القبول';
+                driverActiveTracking.classList.remove('hidden');
+                
+                // عرض الطلب على الخريطة
+                const order = getOrder(orderId);
+                if (order) {
+                    displayOrderOnMap(order.pickupLocation, order.deliveryLocation);
+                }
+                
+                // تحديث القوائم
+                loadPendingOrders();
+                loadDriverOrders();
+                
+                // إيقاف عمل أزرار قبول الطلبات الأخرى
+                 document.querySelectorAll('.accept-btn').forEach(btn => btn.disabled = true);
+            } else {
+                showStatus('❌ فشل قبول الطلب', 'error', true);
+            }
+        }
+        
+        // ====== تحديث حالة الطلب ======
+        updateStatusBtn.addEventListener('click', async () => {
+            if (!activeDriverOrderId) return;
+            
+            const newStatus = driverStatusSelect.value;
+            const success = updateOrder(activeDriverOrderId, {
+                status: newStatus,
+                statusUpdatedAt: new Date().toISOString()
+            });
+            
+            if (success) {
+                driverCurrentStatus.textContent = newStatus;
+                driverCurrentStatus.className = getStatusClass(newStatus);
+                showStatus(`✅ تم تحديث حالة الطلب إلى: ${newStatus}`, 'success', true);
+                
+                // إذا تم التوصيل، يجب على السائق النقر على زر إنهاء التوصيل
+            } else {
+                showStatus('❌ فشل تحديث الحالة', 'error', true);
+            }
+        });
+        
+        // ====== تتبع موقع السائق ======
+        toggleDriverLocationBtn.addEventListener('click', () => {
+            if (!activeDriverOrderId) {
+                showStatus('يرجى قبول طلب أولاً لبدء التتبع.', 'error', true);
+                return;
+            }
+            
+            if (driverGeolocationEnabled) {
+                // تعطيل التتبع
+                clearInterval(driverLocationInterval);
+                driverLocationInterval = null;
+                driverGeolocationEnabled = false;
+                toggleDriverLocationBtn.textContent = '🛵 تفعيل تتبع الموقع';
+                toggleDriverLocationBtn.classList.remove('bg-green-600');
+                toggleDriverLocationBtn.classList.add('bg-blue-500');
+                showStatus('⛔ تم إيقاف تتبع الموقع.', 'info', true);
+
+            } else {
+                // تفعيل التتبع
+                if (navigator.geolocation) {
+                    driverGeolocationEnabled = true;
+                    toggleDriverLocationBtn.textContent = '✅ تتبع مفعل';
+                    toggleDriverLocationBtn.classList.add('bg-green-600');
+                    toggleDriverLocationBtn.classList.remove('bg-blue-500');
+                    showStatus('✅ تم تفعيل تتبع الموقع (يتم التحديث كل 5 ثواني).', 'success', true);
+
+                    // التحديث الأولي والفترات
+                    function updateLocation() {
+                        navigator.geolocation.getCurrentPosition((position) => {
+                            const { latitude, longitude } = position.coords;
+                            appData.driverLocations[activeDriverOrderId] = { lat: latitude, lng: longitude };
+                            saveAppData();
+                        }, (error) => {
+                            console.error("Geolocation error:", error);
+                            showStatus('❌ خطأ في تحديد الموقع: تأكد من منح الإذن.', 'error', true);
+                        });
+                    }
+                    
+                    updateLocation(); // التحديث الفوري الأول
+                    driverLocationInterval = setInterval(updateLocation, 5000); // تحديث كل 5 ثواني
+                } else {
+                    showStatus('❌ متصفحك لا يدعم تحديد الموقع الجغرافي.', 'error', true);
+                }
+            }
+        });
+        
+        // ====== إنهاء التوصيل ======
+        driverFinishDeliveryBtn.addEventListener('click', async () => {
+            if (!activeDriverOrderId) return;
+            
+            // تحديث حالة الطلب إلى "تم التوصيل" بشكل نهائي (للتأكد)
+            updateOrder(activeDriverOrderId, {
+                status: 'تم التوصيل',
+                statusUpdatedAt: new Date().toISOString(),
+                isCompleted: true
+            });
+            
+            // إيقاف تتبع الموقع إن كان مفعلاً
+            if (driverLocationInterval) clearInterval(driverLocationInterval);
+            driverLocationInterval = null;
+            driverGeolocationEnabled = false;
+            toggleDriverLocationBtn.textContent = '🛵 تفعيل تتبع الموقع';
+            toggleDriverLocationBtn.classList.remove('bg-green-600');
+            toggleDriverLocationBtn.classList.add('bg-blue-500');
+            
+            // إزالة موقع السائق من التخزين
+            delete appData.driverLocations[activeDriverOrderId];
+            saveAppData();
+            
+            // إعادة تعيين واجهة المستخدم
+            activeDriverOrderId = null;
+            driverActiveTracking.classList.add('hidden');
+            currentMarkers.forEach(marker => mapDriver.removeLayer(marker));
+            if (activeRoutePolylineDriver) mapDriver.removeLayer(activeRoutePolylineDriver);
+            mapDriver.setView(WADI_SOUF_COORDS, 13); // إعادة تعيين العرض
+            
+            showStatus('✅ تم إنهاء التوصيل بنجاح! يمكنك الآن قبول طلب جديد.', 'success', true);
+            loadDriverOrders();
+            loadPendingOrders(); // إعادة تحميل الطلبات الجديدة لتنشيط زر القبول
+        });
+        
+        // ====== التبديل بين الأدوار ======
+        modeCustomerBtn.addEventListener('click', () => setMode('customer'));
+        modeDriverBtn.addEventListener('click', () => setMode('driver'));
+        
+        // ====== تهيئة التطبيق ======
+        function initApp() {
+            loadAppData();
+            validateForm();
+        }
+        
+        // بدء التطبيق عند تحميل الصفحة
+        document.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
